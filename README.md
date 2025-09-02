@@ -9,7 +9,7 @@ An interactive 3D solar system simulation built with Three.js.
 - Responsive design
 
 ## How to Use
-1. Open `index.html` in a web browser
+1. Open `SS.html` in a web browser
 2. Use the control panel to adjust planet speeds
 3. Use mouse to orbit around the solar system
 4. Click "Top View" or "Side View" for different perspectives
