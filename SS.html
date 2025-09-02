@@ -1,0 +1,480 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>3D Solar System with Three.js</title>
+    <style>
+        body {
+            margin: 0;
+            padding: 0;
+            overflow: hidden;
+            background-color: #000;
+            font-family: Arial, sans-serif;
+            color: white;
+        }
+        
+        #canvas-container {
+            position: absolute;
+            width: 100%;
+            height: 100%;
+        }
+        
+        #control-panel {
+            position: fixed;
+            bottom: 0;
+            left: 0;
+            width: 100%;
+            background-color: rgba(0, 0, 0, 0.7);
+            backdrop-filter: blur(5px);
+            border-top: 1px solid #333;
+            padding: 10px;
+            box-sizing: border-box;
+            transform: translateY(calc(100% - 50px));
+            transition: transform 0.3s ease;
+            z-index: 100;
+            max-height: 90vh; /* Increased from 80vh to 90vh */
+            overflow-y: auto;
+        }
+        
+        #control-panel.expanded {
+            transform: translateY(0);
+            max-height: 90vh; /* Ensure expanded panel uses full height */
+        }
+        
+        #toggle-panel {
+            position: absolute;
+            top: -50px;
+            left: 50%;
+            transform: translateX(-50%);
+            width: 50px;
+            height: 50px;
+            background-color: rgba(0, 0, 0, 0.7);
+            border: 1px solid #333;
+            border-bottom: none;
+            color: white;
+            cursor: pointer;
+            border-radius: 50% 50% 0 0;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            font-size: 24px;
+        }
+        
+        .planet-controls {
+            margin-bottom: 15px;
+            padding: 10px;
+            border-bottom: 1px solid #333;
+        }
+        
+        .planet-controls:last-child {
+            border-bottom: none;
+        }
+        
+        .control-row {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            margin-bottom: 8px;
+        }
+        
+        .control-label {
+            flex: 1;
+            font-size: 14px;
+        }
+        
+        .slider-container {
+            flex: 2;
+            display: flex;
+            align-items: center;
+        }
+        
+        input[type="range"] {
+            flex: 1;
+            margin: 0 10px;
+        }
+        
+        .speed-value {
+            width: 40px;
+            text-align: right;
+            font-size: 12px;
+        }
+        
+        button {
+            background-color: #444;
+            color: white;
+            border: none;
+            padding: 5px 10px;
+            border-radius: 3px;
+            cursor: pointer;
+            font-size: 12px;
+            margin-left: 5px;
+        }
+        
+        button:hover {
+            background-color: #555;
+        }
+        
+        #master-controls {
+            display: flex;
+            justify-content: space-between;
+            padding: 10px;
+            background-color: rgba(50, 50, 50, 0.5);
+            margin-bottom: 10px;
+        }
+        
+        .view-buttons {
+            position: fixed;
+            top: 10px;
+            right: 10px;
+            z-index: 100;
+        }
+        
+        .view-buttons button {
+            display: block;
+            margin-bottom: 5px;
+            width: 100px;
+        }
+        
+        @media (max-width: 768px) {
+            .control-row {
+                flex-direction: column;
+                align-items: flex-start;
+            }
+            
+            .slider-container {
+                width: 100%;
+                margin-top: 5px;
+            }
+            
+            .speed-value {
+                width: 30px;
+            }
+            
+            #toggle-panel {
+                width: 40px;
+                height: 40px;
+                font-size: 20px;
+            }
+            
+            #control-panel {
+                max-height: 85vh; /* Slightly smaller max-height on mobile */
+            }
+        }
+    </style>
+</head>
+<body>
+    <div id="canvas-container"></div>
+    
+    <div class="view-buttons">
+        <button id="top-view">Top View</button>
+        <button id="side-view">Side View</button>
+    </div>
+    
+    <div id="control-panel">
+        <div id="toggle-panel">▲</div>
+        
+        <div id="master-controls">
+            <button id="master-pause">Pause All</button>
+            <button id="reset-speeds">Reset Speeds</button>
+        </div>
+        
+        <!-- Planet controls will be added dynamically in order -->
+        <div id="planets-container"></div>
+    </div>
+
+    <script src="https://cdn.jsdelivr.net/npm/three@0.132.2/build/three.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/three@0.132.2/examples/js/controls/OrbitControls.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/gsap/3.11.4/gsap.min.js"></script>
+    <script>
+        // Scene setup
+        const scene = new THREE.Scene();
+        const camera = new THREE.PerspectiveCamera(75, window.innerWidth / window.innerHeight, 0.1, 1000);
+        const renderer = new THREE.WebGLRenderer({ antialias: true });
+        renderer.setSize(window.innerWidth, window.innerHeight);
+        renderer.setPixelRatio(window.devicePixelRatio);
+        document.getElementById('canvas-container').appendChild(renderer.domElement);
+
+        // Camera position
+        camera.position.z = 50;
+        camera.position.y = 20;
+        camera.lookAt(0, 0, 0);
+
+        // Controls
+        const controls = new THREE.OrbitControls(camera, renderer.domElement);
+        controls.enableDamping = true;
+        controls.dampingFactor = 0.05;
+
+        // Lighting
+        const ambientLight = new THREE.AmbientLight(0x333333);
+        scene.add(ambientLight);
+
+        const pointLight = new THREE.PointLight(0xffffff, 1, 100);
+        pointLight.position.set(0, 0, 0);
+        scene.add(pointLight);
+
+        // Star field background
+        const createStarField = () => {
+            const starsGeometry = new THREE.BufferGeometry();
+            const starCount = 5000;
+            const positions = new Float32Array(starCount * 3);
+            
+            for (let i = 0; i < starCount; i++) {
+                const i3 = i * 3;
+                positions[i3] = (Math.random() - 0.5) * 2000;
+                positions[i3 + 1] = (Math.random() - 0.5) * 2000;
+                positions[i3 + 2] = (Math.random() - 0.5) * 2000;
+            }
+            
+            starsGeometry.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+            
+            const starsMaterial = new THREE.PointsMaterial({
+                color: 0xffffff,
+                size: 1,
+                transparent: true,
+                opacity: 0.8
+            });
+            
+            const starField = new THREE.Points(starsGeometry, starsMaterial);
+            scene.add(starField);
+        };
+        
+        createStarField();
+
+        // Create the Sun
+        const sunGeometry = new THREE.SphereGeometry(5, 32, 32);
+        const sunMaterial = new THREE.MeshBasicMaterial({
+            color: 0xffff00,
+            emissive: 0xffff00,
+            emissiveIntensity: 1
+        });
+        const sun = new THREE.Mesh(sunGeometry, sunMaterial);
+        scene.add(sun);
+
+        // Add glow effect to the Sun
+        const sunGlowGeometry = new THREE.SphereGeometry(6, 32, 32);
+        const sunGlowMaterial = new THREE.MeshBasicMaterial({
+            color: 0xffff00,
+            transparent: true,
+            opacity: 0.5
+        });
+        const sunGlow = new THREE.Mesh(sunGlowGeometry, sunGlowMaterial);
+        scene.add(sunGlow);
+
+        // Planet data - ordered from closest to farthest from the Sun
+        const planetsData = [
+            { name: "Mercury", color: 0x8c8c8c, size: 0.4, distance: 10, speed: 0.04, rotationSpeed: 0.004 },
+            { name: "Venus", color: 0xe6c229, size: 0.6, distance: 15, speed: 0.015, rotationSpeed: 0.002 },
+            { name: "Earth", color: 0x3498db, size: 0.6, distance: 20, speed: 0.01, rotationSpeed: 0.02 },
+            { name: "Mars", color: 0xe74c3c, size: 0.5, distance: 25, speed: 0.008, rotationSpeed: 0.018 },
+            { name: "Jupiter", color: 0xf39c12, size: 1.2, distance: 35, speed: 0.004, rotationSpeed: 0.04 },
+            { name: "Saturn", color: 0xf1c40f, size: 1.0, distance: 45, speed: 0.002, rotationSpeed: 0.038, hasRings: true },
+            { name: "Uranus", color: 0x1abc9c, size: 0.8, distance: 55, speed: 0.001, rotationSpeed: 0.03 },
+            { name: "Neptune", color: 0x2980b9, size: 0.8, distance: 65, speed: 0.0007, rotationSpeed: 0.032 }
+        ];
+
+        // Add rings to Saturn
+        const saturnRingGeometry = new THREE.RingGeometry(1.2, 2, 32);
+        const saturnRingMaterial = new THREE.MeshBasicMaterial({
+            color: 0xc2b280,
+            side: THREE.DoubleSide,
+            transparent: true,
+            opacity: 0.8
+        });
+        const saturnRing = new THREE.Mesh(saturnRingGeometry, saturnRingMaterial);
+        saturnRing.rotation.x = Math.PI / 2;
+
+        // Create planets
+        const planets = [];
+        const planetObjects = [];
+        const planetInitialSpeeds = [];
+
+        planetsData.forEach((data, index) => {
+            const geometry = new THREE.SphereGeometry(data.size, 32, 32);
+            const material = new THREE.MeshPhongMaterial({
+                color: data.color,
+                specular: 0x111111,
+                shininess: 30
+            });
+            const planet = new THREE.Mesh(geometry, material);
+            
+            // Store initial speed for reset functionality
+            planetInitialSpeeds.push(data.speed);
+            
+            // Create orbit path
+            const orbitGeometry = new THREE.BufferGeometry();
+            const orbitPoints = [];
+            const orbitRadius = data.distance;
+            
+            for (let i = 0; i <= 64; i++) {
+                const angle = (i / 64) * Math.PI * 2;
+                orbitPoints.push(new THREE.Vector3(
+                    Math.cos(angle) * orbitRadius,
+                    0,
+                    Math.sin(angle) * orbitRadius
+                ));
+            }
+            
+            orbitGeometry.setFromPoints(orbitPoints);
+            const orbitMaterial = new THREE.LineBasicMaterial({
+                color: 0x333333,
+                transparent: true,
+                opacity: 0.3
+            });
+            const orbit = new THREE.Line(orbitGeometry, orbitMaterial);
+            scene.add(orbit);
+            
+            // Position planet
+            planet.position.x = data.distance;
+            
+            // Add to scene
+            scene.add(planet);
+            
+            // Special case for Saturn
+            if (data.hasRings) {
+                const ring = saturnRing.clone();
+                planet.add(ring);
+            }
+            
+            // Store planet data
+            planets.push({
+                mesh: planet,
+                angle: Math.random() * Math.PI * 2,
+                speed: data.speed,
+                distance: data.distance,
+                rotationSpeed: data.rotationSpeed,
+                paused: false,
+                name: data.name
+            });
+            
+            planetObjects.push(planet);
+        });
+
+        // Animation loop
+        let animationPaused = false;
+        let animationId = null;
+        
+        const animate = () => {
+            animationId = requestAnimationFrame(animate);
+            
+            // Update sun glow
+            sunGlow.scale.x = 1 + Math.sin(Date.now() * 0.001) * 0.1;
+            sunGlow.scale.y = 1 + Math.sin(Date.now() * 0.001) * 0.1;
+            sunGlow.scale.z = 1 + Math.sin(Date.now() * 0.001) * 0.1;
+            
+            // Update planets
+            if (!animationPaused) {
+                planets.forEach(planet => {
+                    if (!planet.paused) {
+                        planet.angle += planet.speed;
+                        planet.mesh.position.x = Math.cos(planet.angle) * planet.distance;
+                        planet.mesh.position.z = Math.sin(planet.angle) * planet.distance;
+                        planet.mesh.rotation.y += planet.rotationSpeed;
+                    }
+                });
+            }
+            
+            controls.update();
+            renderer.render(scene, camera);
+        };
+        
+        animate();
+
+        // UI Controls
+        const controlPanel = document.getElementById('control-panel');
+        const togglePanel = document.getElementById('toggle-panel');
+        const planetsContainer = document.getElementById('planets-container');
+        
+        // Create planet controls in order from Sun to Neptune
+        planets.forEach((planet, index) => {
+            const planetControls = document.createElement('div');
+            planetControls.className = 'planet-controls';
+            planetControls.innerHTML = `
+                <h3>${planet.name}</h3>
+                <div class="control-row">
+                    <span class="control-label">Orbit Speed:</span>
+                    <div class="slider-container">
+                        <input type="range" min="0" max="0.1" step="0.001" value="${planet.speed}" 
+                               class="speed-slider" id="speed-${index}">
+                        <span class="speed-value">${planet.speed.toFixed(3)}</span>
+                    </div>
+                </div>
+                <div class="control-row">
+                    <button class="pause-btn" id="pause-${index}">${planet.paused ? 'Resume' : 'Pause'}</button>
+                </div>
+            `;
+            planetsContainer.appendChild(planetControls);
+            
+            // Add event listeners
+            document.getElementById(`speed-${index}`).addEventListener('input', (e) => {
+                const newSpeed = parseFloat(e.target.value);
+                planets[index].speed = newSpeed;
+                document.querySelector(`#speed-${index} + .speed-value`).textContent = newSpeed.toFixed(3);
+            });
+            
+            document.getElementById(`pause-${index}`).addEventListener('click', (e) => {
+                planets[index].paused = !planets[index].paused;
+                e.target.textContent = planets[index].paused ? 'Resume' : 'Pause';
+            });
+        });
+        
+        // Master controls
+        document.getElementById('master-pause').addEventListener('click', () => {
+            animationPaused = !animationPaused;
+            document.getElementById('master-pause').textContent = animationPaused ? 'Resume All' : 'Pause All';
+        });
+        
+        document.getElementById('reset-speeds').addEventListener('click', () => {
+            planets.forEach((planet, index) => {
+                planet.speed = planetInitialSpeeds[index];
+                const slider = document.getElementById(`speed-${index}`);
+                slider.value = planet.speed;
+                document.querySelector(`#speed-${index} + .speed-value`).textContent = planet.speed.toFixed(3);
+            });
+        });
+        
+        // Toggle control panel
+        togglePanel.addEventListener('click', () => {
+            controlPanel.classList.toggle('expanded');
+            togglePanel.textContent = controlPanel.classList.contains('expanded') ? '▼' : '▲';
+        });
+        
+        // View buttons
+        document.getElementById('top-view').addEventListener('click', () => {
+            gsap.to(camera.position, {
+                x: 0,
+                y: 100,
+                z: 0,
+                duration: 1,
+                onUpdate: () => camera.lookAt(0, 0, 0)
+            });
+            controls.reset();
+        });
+        
+        document.getElementById('side-view').addEventListener('click', () => {
+            gsap.to(camera.position, {
+                x: 0,
+                y: 20,
+                z: 50,
+                duration: 1,
+                onUpdate: () => camera.lookAt(0, 0, 0)
+            });
+            controls.reset();
+        });
+        
+        // Handle window resize
+        window.addEventListener('resize', () => {
+            camera.aspect = window.innerWidth / window.innerHeight;
+            camera.updateProjectionMatrix();
+            renderer.setSize(window.innerWidth, window.innerHeight);
+        });
+        
+        // Clean up on unmount
+        window.addEventListener('beforeunload', () => {
+            if (animationId) {
+                cancelAnimationFrame(animationId);
+            }
+        });
+    </script>
+</body>
+</html>
